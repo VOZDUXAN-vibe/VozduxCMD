@@ -171,13 +171,81 @@ def run_commander(left_start: Path, right_start: Path):
             elif k == b"A":
                 name = console.input("[bold cyan]Имя новой папки:[/bold cyan] ").strip()
                 if name: ((l_dir if side == 0 else r_dir) / name).mkdir(parents=True, exist_ok=True)
+COMMANDS = ['oc quest "', "mc", "chat", "stats", "gui", "help", "cd ", "cls", "exit"]
+
+def read_cmd_with_tab(prompt_str: str, cwd: Path, history: list[str]) -> str:
+    if os.name != "nt":
+        return console.input(prompt_str).strip()
+    import msvcrt
+    console.print(prompt_str, end="")
+    buf: list[str] = []
+    hist_idx = len(history)
+    matches: list[str] = []
+    m_idx = 0
+
+    def _redraw():
+        sys.stdout.write("\r\033[K")
+        console.print(prompt_str + "".join(buf), end="")
+        sys.stdout.flush()
+
+    while True:
+        ch = msvcrt.getwch()
+        if ch in ("\r", "\n"):
+            print()
+            return "".join(buf).strip()
+        elif ch == "\x03":
+            raise KeyboardInterrupt
+        elif ch == "\x08":  # Backspace
+            if buf:
+                buf.pop()
+                matches.clear()
+                _redraw()
+        elif ch == "\t":  # Tab autocomplete
+            cur = "".join(buf)
+            if not matches:
+                if " " not in cur:
+                    matches = [cmd for cmd in COMMANDS if cmd.startswith(cur.lower())]
+                else:
+                    head, tail = cur.rsplit(" ", 1)
+                    raw_p = tail.strip('"')
+                    base_p = Path(raw_p) if os.path.isabs(raw_p) else (cwd / raw_p)
+                    parent = base_p if raw_p.endswith(("\\", "/")) else base_p.parent
+                    prefix = "" if raw_p.endswith(("\\", "/")) else base_p.name.lower()
+                    if parent.exists() and parent.is_dir():
+                        for it in sorted(parent.iterdir(), key=lambda x: x.name.lower()):
+                            if it.name.lower().startswith(prefix):
+                                rel_dir = raw_p[:len(raw_p)-len(prefix)] if prefix else raw_p
+                                suf = "\\" if it.is_dir() else ""
+                                matches.append(f"{head} {rel_dir}{it.name}{suf}")
+                m_idx = 0
+            if matches:
+                buf = list(matches[m_idx % len(matches)])
+                m_idx += 1
+                _redraw()
+        elif ch in ("\x00", "\xe0"):
+            k = msvcrt.getwch()
+            if k == "H" and history:  # Up
+                hist_idx = max(0, hist_idx - 1)
+                buf = list(history[hist_idx])
+                matches.clear(); _redraw()
+            elif k == "P" and history:  # Down
+                hist_idx = min(len(history), hist_idx + 1)
+                buf = list(history[hist_idx]) if hist_idx < len(history) else []
+                matches.clear(); _redraw()
+        elif ch.isprintable():
+            buf.append(ch)
+            matches.clear()
+            sys.stdout.write(ch)
+            sys.stdout.flush()
+
 def main():
-    cwd = Path.cwd(); ensure_workspace(cwd)
+    cwd = Path.cwd(); ensure_workspace(cwd); history: list[str] = []
     console.print(Panel(Text(BANNER, style="bold bright_cyan"), subtitle="[dim]help | oc quest \"задача\" 3 | mc | chat | stats | gui | cd <путь> | exit[/dim]", border_style="cyan"))
 
     while True:
         try:
-            raw = console.input(f"[bold bright_cyan]VozduxCMD[/bold bright_cyan] [dim]{cwd}>[/dim] ").strip()
+            raw = read_cmd_with_tab(f"[bold bright_cyan]VozduxCMD[/bold bright_cyan] [dim]{cwd}>[/dim] ", cwd, history)
+        if raw: history.append(raw)
         except (EOFError, KeyboardInterrupt):
             break
         if not raw: continue
@@ -231,6 +299,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
