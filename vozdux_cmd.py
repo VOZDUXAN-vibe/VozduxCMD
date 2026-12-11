@@ -53,12 +53,20 @@ def has_internet() -> bool:
     except Exception:
         return False
 
+def has_internet() -> bool:
+    import socket
+    try:
+        socket.create_connection(("1.1.1.1", 53), timeout=1.2).close()
+        return True
+    except Exception:
+        return False
+
 def run_oc_quest(task: str, n_workers: int, cwd: Path):
     n = max(1, min(6, n_workers))
     log_perepiska(cwd, "Admin (VozduxCMD)", "в работе", f"oc quest: {task} (воркеров: {n})")
     parts = [s.strip() for s in re.split(r"[;\n]+|\d+\.\s+", task) if s.strip()]
     subtasks = parts[:n] if len(parts) >= n else [f"Часть {i+1}/{n} задачи ({cwd}): {task}" for i in range(n)]
-    cli = find_ai_cli() if has_internet() else None
+    cli = find_ai_cli() if has_internet() else None if has_internet() else None
     statuses = ["ожидание..." for _ in range(n)]
     lock = threading.Lock()
 
@@ -103,6 +111,7 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path):
             futs = [pool.submit(_worker, i, subtasks[i]) for i in range(n)]
             for f in futs: f.result()
         t_ui.join(timeout=1)
+        live.update(_make_table())
         live.update(_make_table())
 
 def run_commander(left_start: Path, right_start: Path):
@@ -221,6 +230,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
