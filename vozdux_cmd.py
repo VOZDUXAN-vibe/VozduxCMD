@@ -125,7 +125,7 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path):
 
     with Live(_make_table(), console=console, refresh_per_second=8) as live:
         def _ticker():
-            while any("работа" in s or "ожидание" in s for s in statuses):
+            while not all(done_flags):
                 live.update(_make_table()); time.sleep(0.12)
             live.update(_make_table())
         t_ui = threading.Thread(target=_ticker, daemon=True)
@@ -208,17 +208,15 @@ def read_cmd_with_tab(prompt_str: str, cwd: Path, history: list[str]) -> str:
     prev_rows = 1
 
     def _redraw():
-        nonlocal prev_rows
         w = max(40, shutil.get_terminal_size((100, 25)).columns)
-        if prev_rows > 1:
-            sys.stdout.write(f"\033[{prev_rows - 1}A")
-        sys.stdout.write("\r\033[J")
+        sys.stdout.write("\r\033[K")
         line_txt = prefix_txt.copy()
-        line_txt.append("".join(buf), style="white")
-        console.print(line_txt, end="", soft_wrap=True)
+        raw_s = "".join(buf)
+        avail = max(15, w - len(prefix_txt.plain) - 2)
+        shown = ("…" + raw_s[-(avail - 1):]) if len(raw_s) > avail else raw_s
+        line_txt.append(shown, style="white")
+        console.print(line_txt, end="")
         sys.stdout.flush()
-        total = len(prefix_txt.plain) + len(buf)
-        prev_rows = max(1, (total - 1) // w + 1)
 
     _redraw()
     while True:
@@ -323,6 +321,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
