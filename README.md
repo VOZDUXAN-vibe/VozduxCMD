@@ -10,9 +10,10 @@
 
 ## 🚀 Быстрый старт
 ```bash
-git clone https://github.comVOZDUXAN-vibe/VozduxCMD.git
+git clone https://github.com/VOZDUXAN-vibe/VozduxCMD.git
 cd VozduxCMD
 pip install -r requirements.txt
 python vozdux_cmd.py
 ```
+
 
