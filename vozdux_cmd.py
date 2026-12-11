@@ -206,10 +206,18 @@ def read_cmd_with_tab(prompt_str: str, cwd: Path, history: list[str]) -> str:
     matches: list[str] = []
     m_idx = 0
 
+    plain_prompt = Text.from_markup(prompt_str).plain
+    state = {"lines": 1}
+
     def _redraw():
-        w = shutil.get_terminal_size((100, 25)).columns; sys.stdout.write("\r" + " " * (w - 1) + "\r")
+        w = max(40, shutil.get_terminal_size((100, 25)).columns)
+        if state["lines"] > 1:
+            sys.stdout.write(f"\033[{state['lines'] - 1}A")
+        sys.stdout.write("\r\033[J")
         console.print(prompt_str + "".join(buf), end="")
         sys.stdout.flush()
+        total_len = len(plain_prompt) + len(buf)
+        state["lines"] = max(1, (total_len // w) + 1)
 
     while True:
         ch = msvcrt.getwch()
@@ -323,6 +331,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
