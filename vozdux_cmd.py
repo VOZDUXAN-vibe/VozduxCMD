@@ -475,7 +475,7 @@ def _get_live_hint(full_text: str, cwd: Path) -> Text | None:
     if s.count('"') % 2 != 0:
         return Text('  \u21b3 \u26a0 \u041d\u0435\u0437\u0430\u043a\u0440\u044b\u0442\u0430\u044f \u043a\u0430\u0432\u044b\u0447\u043a\u0430 " (Enter \u0437\u0430\u043a\u0440\u043e\u0435\u0442 \u0430\u0432\u0442\u043e\u043c\u0430\u0442\u0438\u0447\u0435\u0441\u043a\u0438)', style="yellow")
 
-    if low.startswith("cd "):
+    if low.startswith("cd ") and "\n" not in raw:
         raw_p = s[3:].strip().strip('"')
         base_p = Path(raw_p) if os.path.isabs(raw_p) else (cwd / raw_p)
         parent = base_p if raw_p.endswith(("\\", "/")) or not raw_p else base_p.parent
