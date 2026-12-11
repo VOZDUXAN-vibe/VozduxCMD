@@ -270,13 +270,14 @@ def main():
             t.add_row("<любая команда>", "Выполняется напрямую в PowerShell")
             console.print(t); continue
         if low == "chat":
-            if not (cwd / "perepiska.md").exists(): console.print("[dim]Записей переписки пока нет. Запустите oc quest \"задача\" 2[/dim]"); continue
-        if True:
-                t = Table(title="Переписка нейронок (perepiska.md)", box=box.ROUNDED, border_style="cyan", expand=True)
-                t.add_column("Запись", style="white")
-                for ln in [l for l in (cwd / "perepiska.md").read_text(encoding="utf-8", errors="ignore").splitlines() if l.startswith("- [")][:10]:
-                    t.add_row(ln)
-                console.print(t)
+            if not (cwd / "perepiska.md").exists():
+                console.print('[dim]Записей переписки пока нет. Запустите oc quest "задача" 2[/dim]')
+                continue
+            t = Table(title="Переписка нейронок (perepiska.md)", box=box.ROUNDED, border_style="cyan", expand=True)
+            t.add_column("Запись", style="white")
+            for ln in [l for l in (cwd / "perepiska.md").read_text(encoding="utf-8", errors="ignore").splitlines() if l.startswith("- [")][:10]:
+                t.add_row(ln)
+            console.print(t)
             continue
         if low == "stats":
             t = Table(title="Статистика VOZDUX", box=box.ROUNDED, border_style="green")
@@ -299,6 +300,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
