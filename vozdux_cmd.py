@@ -1,0 +1,217 @@
+﻿import json, os, re, shutil, subprocess, sys, threading, time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from rich.console import Console
+from rich.live import Live
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
+from rich import box
+
+console = Console()
+BANNER = r"""
+██╗   ██╗ ██████╗ ███████╗██████╗ ██╗   ██╗██╗  ██╗ ██████╗███╗   ███╗██████╗ 
+██║   ██║██╔═══██╗╚══███╔╝██╔══██╗██║   ██║╚██╗██╔╝██╔════╝████╗ ████║██╔══██╗
+██║   ██║██║   ██║  ███╔╝ ██║  ██║██║   ██║ ╚███╔╝ ██║     ██╔████╔██║██║  ██║
+╚██╗ ██╔╝██║   ██║ ███╔╝  ██║  ██║██║   ██║ ██╔██╗ ██║     ██║╚██╔╝██║██║  ██║
+ ╚████╔╝ ╚██████╔╝███████╗██████╔╝╚██████╔╝██╔╝ ██╗╚██████╗██║ ╚═╝ ██║██████╔╝
+  ╚═══╝   ╚═════╝ ╚══════╝╚═════╝  ╚═════╝ ╚═╝  ╚═╝ ╚═════╝╚═╝     ╚═╝╚═════╝ """
+
+def ensure_workspace(cwd: Path):
+    agents = cwd / "AGENTS.md"
+    if not agents.exists():
+        agents.write_text("# Правила проекта (VozduxCMD)\n\n- Пиши чистый модульный код.\n- Фиксируй итоги в `perepiska.md`.\n", encoding="utf-8")
+    chat = cwd / "perepiska.md"
+    if not chat.exists():
+        chat.write_text("# Переписка AI-воркеров\n\n## Записи\n\n", encoding="utf-8")
+
+def log_perepiska(cwd: Path, author: str, status: str, text: str):
+    ensure_workspace(cwd)
+    chat = cwd / "perepiska.md"
+    dt = datetime.now().strftime("%Y-%m-%d %H:%M")
+    entry = f"- [{dt}] **{author}** ({status}): {text}\n\n"
+    txt = chat.read_text(encoding="utf-8", errors="ignore")
+    if "## Записи" in txt:
+        chat.write_text(txt.replace("## Записи\n\n", "## Записи\n\n" + entry, 1), encoding="utf-8")
+
+def find_ai_cli() -> str | None:
+    for name in ("opencode-cli", "opencode", "claude", "aider"):
+        found = shutil.which(name)
+        if found: return found
+    if os.name == "nt":
+        for root in (Path.home() / "AppData/Local", Path.home() / "AppData/Roaming"):
+            if root.exists():
+                hits = sorted(root.rglob("opencode-cli.exe"))
+                if hits: return str(hits[-1])
+    return None
+def run_oc_quest(task: str, n_workers: int, cwd: Path):
+    n = max(1, min(6, n_workers))
+    log_perepiska(cwd, "Admin (VozduxCMD)", "в работе", f"oc quest: {task} (воркеров: {n})")
+    parts = [s.strip() for s in re.split(r"[;\n]+|\d+\.\s+", task) if s.strip()]
+    subtasks = parts[:n] if len(parts) >= n else [f"Часть {i+1}/{n} задачи ({cwd}): {task}" for i in range(n)]
+    cli = find_ai_cli()
+    statuses = ["ожидание..." for _ in range(n)]
+    lock = threading.Lock()
+
+    def _make_table() -> Table:
+        tbl = Table(box=box.ROUNDED, border_style="bright_cyan", expand=True)
+        tbl.add_column("Узел", style="bold cyan", width=16)
+        tbl.add_column("Состояние / Задача", style="white")
+        tbl.add_row("[Admin]", f'[bold]oc quest "{task}" {n}[/bold]')
+        tbl.add_row("[orkestrator]", f"[yellow]делю на {n}[/yellow]")
+        with lock:
+            for i, st in enumerate(statuses):
+                style = "green" if "готово" in st else ("yellow" if "офлайн" in st or "работа" in st else "red")
+                tbl.add_row(f"[worker {i+1}]", f"[{style}]{st}[/{style}]")
+        return tbl
+
+    def _worker(idx: int, sub: str):
+        with lock: statuses[idx] = "в работе..."
+        if not cli:
+            time.sleep(0.35 * (idx + 1))
+            out_dir = cwd / "pending_fixes"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            f = out_dir / f"cmd_worker_{idx+1}_{datetime.now().strftime('%H%M%S')}.md"
+            f.write_text(f"# Офлайн-задача Worker {idx+1}\n\n{sub}\n", encoding="utf-8")
+            with lock: statuses[idx] = f"офлайн-очередь -> {f.name}"
+            return
+        try:
+            prompt = f"Прочитай AGENTS.md и perepiska.md в текущей папке. Рабочая директория проекта: {cwd}. Выполни строго свою часть:\n{sub}\n\nВ конце обязательно допиши свой краткий отчёт (что сделано и какие файлы изменены) в самый верх раздела ## Записи файла perepiska.md."
+            res = subprocess.run([cli, "run", prompt, "--format", "json", "--auto"], cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=180, creationflags=0x08000000)
+            with lock: statuses[idx] = "готово" if res.returncode == 0 else f"офлайн/лимит (код {res.returncode})"
+            log_perepiska(cwd, f"Worker {idx+1} (VozduxCMD)", "сделано" if res.returncode == 0 else "отменено", sub[:120])
+        except Exception as e:
+            with lock: statuses[idx] = f"офлайн ({type(e).__name__})"
+
+    with Live(_make_table(), console=console, refresh_per_second=8) as live:
+        def _ticker():
+            while any("работа" in s or "ожидание" in s for s in statuses):
+                live.update(_make_table()); time.sleep(0.12)
+            live.update(_make_table())
+        t_ui = threading.Thread(target=_ticker, daemon=True)
+        t_ui.start()
+        with ThreadPoolExecutor(max_workers=n) as pool:
+            futs = [pool.submit(_worker, i, subtasks[i]) for i in range(n)]
+            for f in futs: f.result()
+        t_ui.join(timeout=1)
+
+def run_commander(left_start: Path, right_start: Path):
+    import msvcrt
+    l_dir, r_dir = left_start.resolve(), right_start.resolve()
+    side, l_idx, r_idx = 0, 0, 0
+    while True:
+        console.clear()
+        def _list(p: Path):
+            res = [p.parent] if p.parent != p else []
+            try: res += sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower()))
+            except Exception: pass
+            return res[:18]
+        l_items, r_items = _list(l_dir), _list(r_dir)
+        l_idx, r_idx = min(l_idx, max(0, len(l_items)-1)), min(r_idx, max(0, len(r_items)-1))
+
+        def _pane(title: Path, items: list[Path], idx: int, active: bool) -> Table:
+            t = Table(title=str(title), title_style="bold bright_green" if active else "dim", box=box.ROUNDED, border_style="bright_cyan" if active else "dim", expand=True)
+            t.add_column("Имя", ratio=3); t.add_column("Размер", justify="right", width=10)
+            for r_i, it in enumerate(items):
+                is_up = (r_i == 0 and it == title.parent and title.parent != title)
+                lbl = "📁 .." if is_up else (f"📁 {it.name}" if it.is_dir() else f"📄 {it.name}")
+                sz = "<DIR>" if (is_up or it.is_dir()) else f"{it.stat().st_size // 1024} КБ"
+                if active and r_i == idx:
+                    t.add_row(f"[black on bright_cyan] {lbl} [/black on bright_cyan]", f"[black on bright_cyan]{sz}[/black on bright_cyan]")
+                else:
+                    t.add_row(lbl, f"[dim]{sz}[/dim]")
+            return t
+
+        grid = Table.grid(expand=True); grid.add_column(ratio=1); grid.add_column(ratio=1)
+        grid.add_row(_pane(l_dir, l_items, l_idx, side == 0), _pane(r_dir, r_items, r_idx, side == 1))
+        console.print(Panel(grid, title="[bold bright_cyan]VOZDUX COMMANDER[/bold bright_cyan]", subtitle="[dim]Tab: панель | Enter: открыть | F5: копировать | F7: папка | Esc: выход[/dim]", border_style="cyan"))
+
+        ch = msvcrt.getch()
+        if ch == b"\x1b": console.clear(); break
+        elif ch == b"\t": side = 1 - side
+        elif ch == b"\r":
+            cur = l_items[l_idx] if side == 0 else r_items[r_idx]
+            if cur.is_dir():
+                if side == 0: l_dir, l_idx = cur, 0
+                else: r_dir, r_idx = cur, 0
+            else: os.startfile(str(cur))
+        elif ch in (b"\x00", b"\xe0"):
+            k = msvcrt.getch()
+            if k == b"H":
+                if side == 0: l_idx = max(0, l_idx - 1)
+                else: r_idx = max(0, r_idx - 1)
+            elif k == b"P":
+                if side == 0: l_idx = min(len(l_items) - 1, l_idx + 1)
+                else: r_idx = min(len(r_items) - 1, r_idx + 1)
+            elif k == b"?":
+                src = l_items[l_idx] if side == 0 else r_items[r_idx]
+                dst_dir = r_dir if side == 0 else l_dir
+                if src.exists() and src != src.parent:
+                    dst = dst_dir / src.name
+                    shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else shutil.copy2(src, dst)
+            elif k == b"A":
+                name = console.input("[bold cyan]Имя новой папки:[/bold cyan] ").strip()
+                if name: ((l_dir if side == 0 else r_dir) / name).mkdir(parents=True, exist_ok=True)
+def main():
+    cwd = Path.cwd(); ensure_workspace(cwd)
+    console.print(Panel(Text(BANNER, style="bold bright_cyan"), subtitle="[dim]help | oc quest \"задача\" 3 | mc | chat | stats | gui | cd <путь> | exit[/dim]", border_style="cyan"))
+
+    while True:
+        try:
+            raw = console.input(f"[bold bright_cyan]VozduxCMD[/bold bright_cyan] [dim]{cwd}>[/dim] ").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if not raw: continue
+        low = raw.lower()
+        if low in ("exit", "quit"): break
+        if low in ("cls", "clear"): console.clear(); continue
+        if low in ("mc", "far", "cmdr"):
+            run_commander(cwd, cwd if cwd.exists() else cwd); continue
+        if low == "gui":
+            if (VOZDUX_DIR / "vozdux_app.py").exists():
+                subprocess.Popen([sys.executable, str(VOZDUX_DIR / "vozdux_app.py")], cwd=str(VOZDUX_DIR))
+                console.print("[bold green][OK] Запускаю VozduxGUI...[/bold green]")
+            continue
+        if low == "help":
+            t = Table(box=box.SIMPLE_HEAVY, border_style="cyan")
+            t.add_column("Команда", style="bold bright_cyan"); t.add_column("Описание")
+            t.add_row('oc quest "<задача>" [N]', "Разделить задачу на N воркеров (работает и в офлайне)")
+            t.add_row("mc", "Двухпанельный Rich-командер (Tab, Enter, F5, F7, Esc)")
+            t.add_row("chat", "Таблица последних записей из perepiska.md")
+            t.add_row("stats", "Боевая сводка полигона и часов из VozduxGUI")
+            t.add_row("gui", "Запустить графический лаунчер VozduxGUI")
+            t.add_row("<любая команда>", "Выполняется напрямую в PowerShell")
+            console.print(t); continue
+        if low == "chat":
+            if PEREPISKA.exists():
+                t = Table(title="Переписка нейронок (perepiska.md)", box=box.ROUNDED, border_style="cyan", expand=True)
+                t.add_column("Запись", style="white")
+                for ln in [l for l in PEREPISKA.read_text(encoding="utf-8", errors="ignore").splitlines() if l.startswith("- [")][:10]:
+                    t.add_row(ln)
+                console.print(t)
+            continue
+        if low == "stats":
+            t = Table(title="Статистика VOZDUX", box=box.ROUNDED, border_style="green")
+            t.add_column("Раздел", style="bold yellow"); t.add_column("Данные")
+            for fn, label in (("tank_stats.json", "Полигон"), ("playtime.json", "Часы")):
+                p = VOZDUX_DIR / fn
+                if p.exists(): t.add_row(label, p.read_text(encoding="utf-8").strip())
+            console.print(t); continue
+        if low.startswith("cd "):
+            target = Path(raw[3:].strip().strip('"'))
+            nd = target if target.is_absolute() else (cwd / target).resolve()
+            if nd.exists() and nd.is_dir(): cwd = nd
+            else: console.print(f"[bold red]Папка не найдена: {nd}[/bold red]")
+            continue
+        m = re.match(r'^oc\s+quest\s+"([^"]+)"(?:\s+(\d+))?$', raw, flags=re.I)
+        if m:
+            run_oc_quest(m.group(1), int(m.group(2) or 3), cwd); continue
+
+        subprocess.run(["powershell", "-NoProfile", "-Command", raw], cwd=str(cwd))
+
+if __name__ == "__main__":
+    main()
+
+
+
