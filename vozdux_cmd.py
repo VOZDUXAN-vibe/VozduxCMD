@@ -41,6 +41,10 @@ def _enforce_console_style():
 
 _enforce_console_style()
 console = Console()
+WORKSPACE_DIR = Path(r"C:\Users\lemonchik377\Documents\Проект по умолчанию")
+if not WORKSPACE_DIR.exists():
+    WORKSPACE_DIR = Path(__file__).resolve().parent
+
 BANNER = r"""
 ██╗   ██╗ ██████╗ ███████╗██████╗ ██╗   ██╗██╗  ██╗ ██████╗███╗   ███╗██████╗ 
 ██║   ██║██╔═══██╗╚══███╔╝██╔══██╗██║   ██║╚██╗██╔╝██╔════╝████╗ ████║██╔══██╗
@@ -49,17 +53,17 @@ BANNER = r"""
  ╚████╔╝ ╚██████╔╝███████╗██████╔╝╚██████╔╝██╔╝ ██╗╚██████╗██║ ╚═╝ ██║██████╔╝
   ╚═══╝   ╚═════╝ ╚══════╝╚═════╝  ╚═════╝ ╚═╝  ╚═╝ ╚═════╝╚═╝     ╚═╝╚═════╝ """
 
-def ensure_workspace(cwd: Path):
-    agents = cwd / "AGENTS.md"
+def ensure_workspace(cwd: Path = WORKSPACE_DIR):
+    agents = WORKSPACE_DIR / "AGENTS.md"
     if not agents.exists():
         agents.write_text("# Правила проекта (VozduxCMD)\n\n- Пиши чистый модульный код.\n- Фиксируй итоги в `perepiska.md`.\n", encoding="utf-8")
-    chat = cwd / "perepiska.md"
+    chat = WORKSPACE_DIR / "perepiska.md"
     if not chat.exists():
         chat.write_text("# Переписка AI-воркеров\n\n## Записи\n\n", encoding="utf-8")
 
 def log_perepiska(cwd: Path, author: str, status: str, text: str):
     ensure_workspace(cwd)
-    chat = cwd / "perepiska.md"
+    chat = WORKSPACE_DIR / "perepiska.md"
     dt = datetime.now().strftime("%Y-%m-%d %H:%M")
     entry = f"- [{dt}] **{author}** ({status}): {text}\n\n"
     txt = chat.read_text(encoding="utf-8", errors="ignore")
@@ -135,7 +139,7 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path, model: str | None = None)
         with lock: statuses[idx] = "запуск CLI (0с)..."
         if not cli:
             time.sleep(0.35 * (idx + 1))
-            out_dir = cwd / "pending_fixes"
+            out_dir = WORKSPACE_DIR / "pending_fixes"
             out_dir.mkdir(parents=True, exist_ok=True)
             f = out_dir / f"cmd_worker_{idx+1}_{datetime.now().strftime('%H%M%S')}.md"
             f.write_text(f"# Офлайн-задача Worker {idx+1}\n\n{sub}\n", encoding="utf-8")
@@ -170,7 +174,7 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path, model: str | None = None)
             low_msg = last_msg.lower()
             is_limit = rc != 0 and any(k in low_msg for k in ("free-limit", "limit reached", "rate_limit", "quota"))
             if is_limit:
-                out_dir = cwd / "pending_fixes"
+                out_dir = WORKSPACE_DIR / "pending_fixes"
                 out_dir.mkdir(parents=True, exist_ok=True)
                 f = out_dir / f"cmd_worker_{idx+1}_{datetime.now().strftime('%H%M%S')}.md"
                 f.write_text(f"# Офлайн-очередь (лимит API) Worker {idx+1}\n\n{sub}\n", encoding="utf-8")
@@ -371,11 +375,11 @@ def _get_clipboard_text() -> str:
         u32.CloseClipboard()
 
 def _fix_command_syntax(text: str) -> str:
-    if "\n" in text:
+    if "\n" in text and any(k in text for k in ("@'", '@"', "$", "|", ";")):
         return text.strip()
     if "@'" in text or '@"' in text:
         return text.strip()
-    if "\n" in text: return text.strip()
+    if "\n" in text and any(k in text for k in ("@'", '@"', "$", "|", ";")): return text.strip()
     s = re.sub(r"[\r\n\t]+", " ", text).strip()
     if not s:
         return ""
@@ -447,6 +451,127 @@ def _fix_command_syntax(text: str) -> str:
         res = f'oc quest "{body}"{num}{mod}'
     return res
 
+CMD_HINTS = [
+    ("oc quest", 'oc quest "<\u0437\u0430\u0434\u0430\u0447\u0430>" [1..6] [-m \u043c\u043e\u0434\u0435\u043b\u044c]', "\u0417\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c AI-\u0432\u043e\u0440\u043a\u0435\u0440\u043e\u0432"),
+    ("mc", "mc", "\u0414\u0432\u0443\u0445\u043f\u0430\u043d\u0435\u043b\u044c\u043d\u044b\u0439 \u0444\u0430\u0439\u043b\u043e\u0432\u044b\u0439 \u043c\u0435\u043d\u0435\u0434\u0436\u0435\u0440 (F4/F5/F6/F7)"),
+    ("chat", "chat", "\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u043f\u043e\u0441\u043b\u0435\u0434\u043d\u0438\u0435 \u0437\u0430\u043f\u0438\u0441\u0438 perepiska.md"),
+    ("stats", "stats", "\u0421\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043a\u0430 \u0447\u0430\u0441\u043e\u0432 \u0438 \u043f\u043e\u043b\u0438\u0433\u043e\u043d\u0430 \u0438\u0437 VozduxGUI"),
+    ("gui", "gui", "\u0417\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c \u0433\u0440\u0430\u0444\u0438\u0447\u0435\u0441\u043a\u0438\u0439 \u043b\u0430\u0443\u043d\u0447\u0435\u0440 VozduxGUI"),
+    ("cd", "cd <\u043f\u0443\u0442\u044c>", "\u041f\u0435\u0440\u0435\u0439\u0442\u0438 \u0432 \u0443\u043a\u0430\u0437\u0430\u043d\u043d\u0443\u044e \u043f\u0430\u043f\u043a\u0443"),
+    ("cls", "cls", "\u041e\u0447\u0438\u0441\u0442\u0438\u0442\u044c \u044d\u043a\u0440\u0430\u043d \u0442\u0435\u0440\u043c\u0438\u043d\u0430\u043b\u0430"),
+    ("restart", "restart", "\u041f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c VozduxCMD \u0441 \u043d\u043e\u0432\u044b\u043c \u043a\u043e\u0434\u043e\u043c"),
+    ("help", "help", "\u0421\u043f\u0438\u0441\u043e\u043a \u0432\u0441\u0435\u0445 \u0432\u0441\u0442\u0440\u043e\u0435\u043d\u043d\u044b\u0445 \u043a\u043e\u043c\u0430\u043d\u0434"),
+    ("exit", "exit", "\u0417\u0430\u043a\u0440\u044b\u0442\u044c \u0442\u0435\u0440\u043c\u0438\u043d\u0430\u043b"),
+]
+
+def _get_live_hint(full_text: str, cwd: Path) -> Text | None:
+    s = full_text.lstrip()
+    if not s or "\n" in s:
+        return None
+    low = s.lower()
+
+    if re.match(r"^(?:oc|\u043e\u0441)\s*(?:q[a-z]{2,5}|\u043a\u0432\u0435\u0441\u0442)(?=\s|\x22|$)", s, re.I) and not low.startswith("oc quest"):
+        return Text("  \u21b3 \u26a0 \u041e\u043f\u0435\u0447\u0430\u0442\u043a\u0430 \u0432 \u043a\u043e\u043c\u0430\u043d\u0434\u0435 \u2014 Enter \u0438\u0441\u043f\u0440\u0430\u0432\u0438\u0442 \u043d\u0430 oc quest", style="bold red")
+    if s.count('"') % 2 != 0:
+        return Text('  \u21b3 \u26a0 \u041d\u0435\u0437\u0430\u043a\u0440\u044b\u0442\u0430\u044f \u043a\u0430\u0432\u044b\u0447\u043a\u0430 " (Enter \u0437\u0430\u043a\u0440\u043e\u0435\u0442 \u0430\u0432\u0442\u043e\u043c\u0430\u0442\u0438\u0447\u0435\u0441\u043a\u0438)', style="yellow")
+
+    if low.startswith("cd "):
+        raw_p = s[3:].strip().strip('"')
+        base_p = Path(raw_p) if os.path.isabs(raw_p) else (cwd / raw_p)
+        parent = base_p if raw_p.endswith(("\\", "/")) or not raw_p else base_p.parent
+        pref = "" if (raw_p.endswith(("\\", "/")) or not raw_p) else base_p.name.lower()
+        if parent.exists() and parent.is_dir():
+            dirs = [d.name for d in sorted(parent.iterdir(), key=lambda x: x.name.lower()) if d.is_dir() and d.name.lower().startswith(pref)][:4]
+            if dirs:
+                return Text(f"  \u21b3 \u041f\u0430\u043f\u043a\u0438 [Tab]: {' | '.join(dirs)}", style="dim cyan")
+        return None
+
+    if low.startswith("oc quest"):
+        if re.search(r"(?:^|\s)(?:-m|--model)\s*$", low):
+            return Text("  \u21b3 \u041c\u043e\u0434\u0435\u043b\u044c: \u0443\u043a\u0430\u0436\u0438\u0442\u0435 ID \u043c\u043e\u0434\u0435\u043b\u0438 (\u043d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: openrouter/google/gemini-2.0-flash-exp:free)", style="dim yellow")
+        if '"' not in s:
+            return Text('  \u21b3 \u0424\u043e\u0440\u043c\u0430\u0442: oc quest "\u0442\u0435\u043a\u0441\u0442 \u0437\u0430\u0434\u0430\u0447\u0438" [\u0432\u043e\u0440\u043a\u0435\u0440\u044b 1..6] [-m \u043c\u043e\u0434\u0435\u043b\u044c]', style="dim cyan")
+        return Text("  \u21b3 [Tab] \u0430\u0432\u0442\u043e\u0434\u043e\u043f\u043e\u043b\u043d\u0435\u043d\u0438\u0435 | [Shift+Enter] \u043d\u043e\u0432\u0430\u044f \u0441\u0442\u0440\u043e\u043a\u0430 | [Enter] \u0437\u0430\u043f\u0443\u0441\u043a", style="dim")
+
+    if " " not in s:
+        matched = [(sig, desc) for cmd, sig, desc in CMD_HINTS if cmd.startswith(low)]
+        if matched:
+            top_sig, top_desc = matched[0]
+            rest = [c for c, _, _ in CMD_HINTS if c.startswith(low)][1:]
+            others = f"  (\u0435\u0449\u0451: {', '.join(rest)})" if rest else ""
+            return Text(f"  \u21b3 [Tab] {top_sig} \u2014 {top_desc}{others}", style="dim cyan")
+
+    return None
+
+
+def _highlight_input(full_text: str, line_text: str, line_start_idx: int) -> Text:
+    t = Text(line_text, style="white")
+    # 1. ????????? ?????????? ??????? ? ?????? ??? ???????? ocquest/oc qust ???????
+    m_cmd = re.match(r"^\s*(oc\s+quest|mc|chat|stats|gui|help|cd|cls|clear|restart|reload|exit|quit)(?=\s|$)", full_text, re.I)
+    m_typo = re.match(r"^\s*((?:oc|\u043e\u0441)\s*(?:q[a-z]{2,5}|\u043a\u0432\u0435\u0441\u0442))(?=\s|\x22|$)", full_text, re.I) if not m_cmd else None
+
+    def _apply_span(start: int, end: int, style: str):
+        s = max(0, start - line_start_idx)
+        e = min(len(line_text), end - line_start_idx)
+        if s < e:
+            t.stylize(style, s, e)
+
+    if m_cmd:
+        _apply_span(m_cmd.start(1), m_cmd.end(1), "bold bright_cyan")
+    elif m_typo:
+        _apply_span(m_typo.start(1), m_typo.end(1), "bold red underline")
+
+    # 2. ????????? ??????? (???????? ? ???????, ?????????? ? ???????)
+    in_q = None
+    q_start = 0
+    esc = False
+    stack = []
+    pairs = {"(": ")", "[": "]", "{": "}"}
+    closing = {")": "(", "]": "[", "}": "{"}
+
+    for i, ch in enumerate(full_text):
+        if in_q:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == in_q:
+                _apply_span(q_start, i + 1, "bright_green")
+                in_q = None
+            continue
+
+        if ch in ('"', "'"):
+            in_q = ch
+            q_start = i
+            esc = False
+        elif ch in pairs:
+            stack.append((pairs[ch], i))
+        elif ch in closing:
+            if stack and stack[-1][0] == ch:
+                _, open_i = stack.pop()
+                _apply_span(open_i, open_i + 1, "bold yellow")
+                _apply_span(i, i + 1, "bold yellow")
+            else:
+                _apply_span(i, i + 1, "bold red")
+
+    if in_q:
+        _apply_span(q_start, len(full_text), "bold red")
+    for _, open_i in stack:
+        _apply_span(open_i, open_i + 1, "bold red")
+
+    # 3. ????????? ?????? (-m, --model) ? ????? ??? ???????
+    for m in re.finditer(r"(?<=\s)(--?[a-zA-Z0-9_-]+|\d+)(?=\s|$)", full_text):
+        if t.spans:
+            # ?? ????????????? ??, ??? ??? ? ???????/??????? ????????
+            s_rel = m.start(1) - line_start_idx
+            e_rel = m.end(1) - line_start_idx
+            if 0 <= s_rel < len(line_text) and not any(sp.start <= s_rel < sp.end for sp in t.spans):
+                _apply_span(m.start(1), m.end(1), "bold yellow")
+        else:
+            _apply_span(m.start(1), m.end(1), "bold yellow")
+
+    return t
+
 def _wrap_words(prefix_len: int, text: str, width: int, cursor_pos: int | None = None) -> tuple[list[str], tuple[int, int]]:
     lines = [""]
     cur_len = prefix_len
@@ -502,20 +627,29 @@ def read_cmd_with_tab(prompt_str: str, cwd: Path, history: list[str]) -> str:
         if prev_c_row > 0:
             sys.stdout.write(f"\033[{prev_c_row}A")
         sys.stdout.write("\r\033[J")
-        lines, (c_row, c_col) = _wrap_words(len(prefix_txt.plain), "".join(buf), w, cur_pos)
+        full_str = "".join(buf)
+        lines, (c_row, c_col) = _wrap_words(len(prefix_txt.plain), full_str, w, cur_pos)
         first = prefix_txt.copy()
-        first.append(lines[0], style="white")
+        first.append_text(_highlight_input(full_str, lines[0], 0))
         console.print(first, end="")
-        for extra in lines[1:]:
+        pos_acc = len(lines[0]) + (1 if len(lines) > 1 and len(full_str) > len(lines[0]) and full_str[len(lines[0])] == "\n" else 0)
+        for li, extra in enumerate(lines[1:], 1):
             sys.stdout.write("\n")
-            console.print(Text(extra, style="white"), end="")
-        # Возвращаем визуальный курсор в точную позицию (c_row, c_col)
-        up = (len(lines) - 1) - c_row
+            console.print(_highlight_input(full_str, extra, pos_acc), end="")
+            pos_acc += len(extra)
+            if pos_acc < len(full_str) and full_str[pos_acc] == "\n":
+                pos_acc += 1
+        hint = _get_live_hint(full_str, cwd)
+        if hint is not None:
+            sys.stdout.write("\n")
+            console.print(hint, end="")
+        total_drawn = len(lines) + (1 if hint is not None else 0)
+        up = (total_drawn - 1) - c_row
         if up > 0:
             sys.stdout.write(f"\033[{up}A")
         sys.stdout.write(f"\r\033[{c_col}C" if c_col > 0 else "\r")
         sys.stdout.flush()
-        prev_rows = len(lines)
+        prev_rows = total_drawn
         prev_c_row = c_row
 
     def _insert_str(s: str):
@@ -543,9 +677,15 @@ def read_cmd_with_tab(prompt_str: str, cwd: Path, history: list[str]) -> str:
             # Переводим курсор в самый конец перед новой строкой вывода
             w = max(40, shutil.get_terminal_size((100, 25)).columns - 1)
             lines, (c_row, _) = _wrap_words(len(prefix_txt.plain), "".join(buf), w, cur_pos)
-            down = (len(lines) - 1) - c_row
-            if down > 0:
-                sys.stdout.write(f"\033[{down}B")
+            if prev_c_row > 0:
+                sys.stdout.write(f"\033[{prev_c_row}A")
+            sys.stdout.write("\r\033[J")
+            first = prefix_txt.copy()
+            first.append_text(_highlight_input("".join(buf), lines[0], 0))
+            console.print(first, end="")
+            for extra in lines[1:]:
+                sys.stdout.write("\n")
+                console.print(Text(extra, style="white"), end="")
             print()
             raw_entered = "".join(buf).strip()
             fixed = _fix_command_syntax(raw_entered)
@@ -671,12 +811,12 @@ def main():
             t.add_row("<любая команда>", "Выполняется напрямую в PowerShell")
             console.print(t); continue
         if low == "chat":
-            if not (cwd / "perepiska.md").exists():
+            if not (WORKSPACE_DIR / "perepiska.md").exists():
                 console.print('[dim]Записей переписки пока нет. Запустите oc quest "задача" 2[/dim]')
                 continue
             t = Table(title="Переписка нейронок (perepiska.md)", box=box.ROUNDED, border_style="cyan", expand=True)
             t.add_column("Запись", style="white")
-            for ln in [l for l in (cwd / "perepiska.md").read_text(encoding="utf-8", errors="ignore").splitlines() if l.startswith("- [")][:10]:
+            for ln in [l for l in (WORKSPACE_DIR / "perepiska.md").read_text(encoding="utf-8", errors="ignore").splitlines() if l.startswith("- [")][:10]:
                 t.add_row(ln)
             console.print(t)
             continue
@@ -731,7 +871,7 @@ def main():
             continue
 
         import base64
-        ps_script = f"[Console]::InputEncoding=[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); {raw}"
+        ps_script = f"[Console]::InputEncoding=[Console]::OutputEncoding=$OutputEncoding=[System.Text.UTF8Encoding]::new($false); {raw}"
         encoded = base64.b64encode(ps_script.encode("utf-16le")).decode("ascii")
         subprocess.run(["powershell", "-NoProfile", "-EncodedCommand", encoded], cwd=str(cwd))
         _enforce_console_style()
