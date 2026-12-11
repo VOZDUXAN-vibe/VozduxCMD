@@ -84,7 +84,9 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path):
         return tbl
 
     def _worker(idx: int, sub: str):
-        with lock: statuses[idx] = "в работе..."
+        time.sleep(idx * 1.2)
+        t_start = time.time()
+        with lock: statuses[idx] = "запуск CLI (0с)..."
         if not cli:
             time.sleep(0.35 * (idx + 1))
             out_dir = cwd / "pending_fixes"
@@ -95,26 +97,31 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path):
             return
         try:
             prompt = f"Прочитай AGENTS.md и perepiska.md. Рабочая папка: {cwd}. Выполни строго свою часть:\n{sub}\n\nВ конце допиши краткий отчёт в самый верх ## Записи файла perepiska.md."
-            proc = subprocess.Popen([cli, "run", prompt, "--format", "json"], cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="ignore", creationflags=0x08000000)
+            proc = subprocess.Popen(
+                [cli, "run", prompt, "--format", "json"],
+                cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="ignore", bufsize=1, creationflags=0x08000000
+            )
             last_msg = ""
-
             for line in proc.stdout:
+                sec = int(time.time() - t_start)
                 line = line.strip()
                 if not line: continue
                 try:
                     ev = json.loads(line)
-                    txt = ev.get("text") or ev.get("part", {}).get("text") or ev.get("tool") or ""
+                    txt = ev.get("text") or ev.get("part", {}).get("text") or ev.get("tool") or ev.get("type") or ""
                     if txt:
                         last_msg = " ".join(str(txt).split())
-                        with lock: statuses[idx] = f"пишет: {last_msg[:68]}..."
+                        with lock: statuses[idx] = f"[{sec}с] {last_msg[:68]}"
                 except Exception:
-                    with lock: statuses[idx] = f"шаг: {line[:68]}"
+                    with lock: statuses[idx] = f"[{sec}с] {line[:68]}"
             rc = proc.wait()
-            summary = last_msg[:90] if last_msg else sub[:75]
-            with lock: statuses[idx] = f"готово: {summary}" if rc == 0 else f"ошибка ({rc}): {summary}"
+            sec = int(time.time() - t_start)
+            summary = last_msg[:85] if last_msg else sub[:70]
+            with lock: statuses[idx] = f"готово ({sec}с): {summary}" if rc == 0 else f"код {rc} ({sec}с): {summary}"
             log_perepiska(cwd, f"Worker {idx+1} (VozduxCMD)", "сделано" if rc == 0 else "отменено", last_msg[:220] or sub[:120])
         except Exception as e:
-            with lock: statuses[idx] = f"таймаут/офлайн ({type(e).__name__})"
+            with lock: statuses[idx] = f"ошибка ({type(e).__name__})"
 
     with Live(_make_table(), console=console, refresh_per_second=8) as live:
         def _ticker():
@@ -316,6 +323,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
