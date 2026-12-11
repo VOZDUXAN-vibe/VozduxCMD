@@ -9,6 +9,7 @@ from rich.table import Table
 from rich.text import Text
 from rich import box
 
+if os.name == "nt": os.system("")
 console = Console()
 BANNER = r"""
 ██╗   ██╗ ██████╗ ███████╗██████╗ ██╗   ██╗██╗  ██╗ ██████╗███╗   ███╗██████╗ 
@@ -184,7 +185,7 @@ def read_cmd_with_tab(prompt_str: str, cwd: Path, history: list[str]) -> str:
     m_idx = 0
 
     def _redraw():
-        sys.stdout.write("\r\033[K")
+        w = shutil.get_terminal_size((100, 25)).columns; sys.stdout.write("\r" + " " * (w - 1) + "\r")
         console.print(prompt_str + "".join(buf), end="")
         sys.stdout.flush()
 
@@ -300,6 +301,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
