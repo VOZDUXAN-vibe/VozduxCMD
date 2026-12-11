@@ -69,6 +69,26 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path):
     subtasks = parts[:n] if len(parts) >= n else [f"Часть {i+1}/{n} задачи ({cwd}): {task}" for i in range(n)]
     cli = find_ai_cli() if has_internet() else None if has_internet() else None
     statuses = ["ожидание..." for _ in range(n)]; start_times = [time.time() for _ in range(n)]; done_flags = [False for _ in range(n)]
+    active_procs: list[subprocess.Popen] = []
+    cancel_event = threading.Event()
+
+    def _kill_all_workers():
+        cancel_event.set()
+        with lock:
+            procs_copy = list(active_procs)
+            for i in range(n):
+                if not done_flags[i]:
+                    done_flags[i] = True
+                    statuses[i] = "остановлено (Ctrl+C)"
+        for pr in procs_copy:
+            try:
+                if pr.poll() is None:
+                    if os.name == "nt":
+                        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pr.pid)], capture_output=True, creationflags=0x08000000)
+                    else:
+                        pr.kill()
+            except Exception:
+                pass
     lock = threading.Lock()
 
     def _make_table() -> Table:
@@ -102,6 +122,7 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path):
                 cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="ignore", bufsize=1, creationflags=0x08000000
             )
+            with lock: active_procs.append(proc)
             last_msg = ""
             for line in proc.stdout:
                 sec = int(time.time() - t_start)
@@ -321,6 +342,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
