@@ -1,6 +1,6 @@
-﻿@echo off
+@echo off
 chcp 65001 >nul
-title VozduxCMD
+title VozduxCMD v1.0.4
 cd /d "%~dp0"
 
 where python >nul 2>nul
