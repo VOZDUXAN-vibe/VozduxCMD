@@ -217,6 +217,26 @@ def run_commander(left_start: Path, right_start: Path):
                 if name: ((l_dir if side == 0 else r_dir) / name).mkdir(parents=True, exist_ok=True)
 COMMANDS = ['oc quest "', "mc", "chat", "stats", "gui", "help", "cd ", "cls", "exit"]
 
+def _wrap_words(prefix_len: int, text: str, width: int) -> list[str]:
+    lines = [""]
+    cur_len = prefix_len
+    for tok in re.findall(r"\S+\s*|\s+", text):
+        word_only = tok.rstrip(" ")
+        if cur_len + len(word_only) > width and ((len(lines) == 1 and cur_len > prefix_len) or (len(lines) > 1 and cur_len > 0)):
+            lines.append("")
+            cur_len = 0
+        while tok:
+            space = width - cur_len
+            if space <= 0:
+                lines.append("")
+                cur_len = 0
+                space = width
+            part = tok[:space]
+            lines[-1] += part
+            cur_len += len(part)
+            tok = tok[space:]
+    return lines
+
 def read_cmd_with_tab(prompt_str: str, cwd: Path, history: list[str]) -> str:
     if os.name != "nt":
         return console.input(prompt_str).strip()
@@ -229,15 +249,20 @@ def read_cmd_with_tab(prompt_str: str, cwd: Path, history: list[str]) -> str:
     prev_rows = 1
 
     def _redraw():
-        w = max(40, shutil.get_terminal_size((100, 25)).columns)
-        sys.stdout.write("\r\033[K")
-        line_txt = prefix_txt.copy()
-        raw_s = "".join(buf)
-        avail = max(15, w - len(prefix_txt.plain) - 2)
-        shown = ("…" + raw_s[-(avail - 1):]) if len(raw_s) > avail else raw_s
-        line_txt.append(shown, style="white")
-        console.print(line_txt, end="")
+        nonlocal prev_rows
+        w = max(40, shutil.get_terminal_size((100, 25)).columns - 1)
+        if prev_rows > 1:
+            sys.stdout.write(f"\033[{prev_rows - 1}A")
+        sys.stdout.write("\r\033[J")
+        lines = _wrap_words(len(prefix_txt.plain), "".join(buf), w)
+        first = prefix_txt.copy()
+        first.append(lines[0], style="white")
+        console.print(first, end="")
+        for extra in lines[1:]:
+            sys.stdout.write("\n")
+            console.print(Text(extra, style="white"), end="")
         sys.stdout.flush()
+        prev_rows = len(lines)
 
     _redraw()
     while True:
@@ -342,6 +367,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
