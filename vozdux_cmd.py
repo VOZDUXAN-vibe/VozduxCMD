@@ -68,7 +68,7 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path):
     parts = [s.strip() for s in re.split(r"[;\n]+|\d+\.\s+", task) if s.strip()]
     subtasks = parts[:n] if len(parts) >= n else [f"Часть {i+1}/{n} задачи ({cwd}): {task}" for i in range(n)]
     cli = find_ai_cli() if has_internet() else None if has_internet() else None
-    statuses = ["ожидание..." for _ in range(n)]
+    statuses = ["ожидание..." for _ in range(n)]; start_times = [time.time() for _ in range(n)]; done_flags = [False for _ in range(n)]
     lock = threading.Lock()
 
     def _make_table() -> Table:
@@ -80,7 +80,7 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path):
         with lock:
             for i, st in enumerate(statuses):
                 style = "green" if "готово" in st else ("yellow" if "офлайн" in st or "работа" in st else "red")
-                tbl.add_row(Text(f"[worker {i+1}]", style="bold cyan"), f"[{style}]{st}[/{style}]")
+                el = int(time.time() - start_times[i]) if not done_flags[i] else 0; prefix = f"[{el}с] " if not done_flags[i] else ""; tbl.add_row(Text(f"[worker {i+1}]", style="bold cyan"), Text(prefix + st, style=style))
         return tbl
 
     def _worker(idx: int, sub: str):
@@ -93,7 +93,7 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path):
             out_dir.mkdir(parents=True, exist_ok=True)
             f = out_dir / f"cmd_worker_{idx+1}_{datetime.now().strftime('%H%M%S')}.md"
             f.write_text(f"# Офлайн-задача Worker {idx+1}\n\n{sub}\n", encoding="utf-8")
-            with lock: statuses[idx] = f"офлайн-очередь -> {f.name}"
+            with lock: done_flags[idx] = True; statuses[idx] = f"офлайн-очередь -> {f.name}"
             return
         try:
             prompt = f"Прочитай AGENTS.md и perepiska.md. Рабочая папка: {cwd}. Выполни строго свою часть:\n{sub}\n\nВ конце допиши краткий отчёт в самый верх ## Записи файла perepiska.md."
@@ -118,10 +118,10 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path):
             rc = proc.wait()
             sec = int(time.time() - t_start)
             summary = last_msg[:85] if last_msg else sub[:70]
-            with lock: statuses[idx] = f"готово ({sec}с): {summary}" if rc == 0 else f"код {rc} ({sec}с): {summary}"
+            with lock: done_flags[idx] = True; statuses[idx] = f"готово ({sec}с): {summary}" if rc == 0 else f"код {rc} ({sec}с): {summary}"
             log_perepiska(cwd, f"Worker {idx+1} (VozduxCMD)", "сделано" if rc == 0 else "отменено", last_msg[:220] or sub[:120])
         except Exception as e:
-            with lock: statuses[idx] = f"ошибка ({type(e).__name__})"
+            with lock: done_flags[idx] = True; statuses[idx] = f"ошибка ({type(e).__name__})"
 
     with Live(_make_table(), console=console, refresh_per_second=8) as live:
         def _ticker():
@@ -200,25 +200,27 @@ def read_cmd_with_tab(prompt_str: str, cwd: Path, history: list[str]) -> str:
     if os.name != "nt":
         return console.input(prompt_str).strip()
     import msvcrt
-    console.print(prompt_str, end="")
+    prefix_txt = Text.from_markup(prompt_str)
     buf: list[str] = []
     hist_idx = len(history)
     matches: list[str] = []
     m_idx = 0
-
-    plain_prompt = Text.from_markup(prompt_str).plain
-    state = {"lines": 1}
+    prev_rows = 1
 
     def _redraw():
+        nonlocal prev_rows
         w = max(40, shutil.get_terminal_size((100, 25)).columns)
-        if state["lines"] > 1:
-            sys.stdout.write(f"\033[{state['lines'] - 1}A")
+        if prev_rows > 1:
+            sys.stdout.write(f"\033[{prev_rows - 1}A")
         sys.stdout.write("\r\033[J")
-        console.print(prompt_str + "".join(buf), end="")
+        line_txt = prefix_txt.copy()
+        line_txt.append("".join(buf), style="white")
+        console.print(line_txt, end="", soft_wrap=True)
         sys.stdout.flush()
-        total_len = len(plain_prompt) + len(buf)
-        state["lines"] = max(1, (total_len // w) + 1)
+        total = len(prefix_txt.plain) + len(buf)
+        prev_rows = max(1, (total - 1) // w + 1)
 
+    _redraw()
     while True:
         ch = msvcrt.getwch()
         if ch in ("\r", "\n"):
@@ -226,12 +228,10 @@ def read_cmd_with_tab(prompt_str: str, cwd: Path, history: list[str]) -> str:
             return "".join(buf).strip()
         elif ch == "\x03":
             raise KeyboardInterrupt
-        elif ch == "\x08":  # Backspace
+        elif ch == "\x08":
             if buf:
-                buf.pop()
-                matches.clear()
-                _redraw()
-        elif ch == "\t":  # Tab autocomplete
+                buf.pop(); matches.clear(); _redraw()
+        elif ch == "\t":
             cur = "".join(buf)
             if not matches:
                 if " " not in cur:
@@ -246,28 +246,20 @@ def read_cmd_with_tab(prompt_str: str, cwd: Path, history: list[str]) -> str:
                         for it in sorted(parent.iterdir(), key=lambda x: x.name.lower()):
                             if it.name.lower().startswith(prefix):
                                 rel_dir = raw_p[:len(raw_p)-len(prefix)] if prefix else raw_p
-                                suf = "\\" if it.is_dir() else ""
-                                matches.append(f"{head} {rel_dir}{it.name}{suf}")
+                                matches.append(f"{head} {rel_dir}{it.name}{'\\' if it.is_dir() else ''}")
                 m_idx = 0
             if matches:
-                buf = list(matches[m_idx % len(matches)])
-                m_idx += 1
-                _redraw()
+                buf = list(matches[m_idx % len(matches)]); m_idx += 1; _redraw()
         elif ch in ("\x00", "\xe0"):
             k = msvcrt.getwch()
-            if k == "H" and history:  # Up
-                hist_idx = max(0, hist_idx - 1)
-                buf = list(history[hist_idx])
-                matches.clear(); _redraw()
-            elif k == "P" and history:  # Down
-                hist_idx = min(len(history), hist_idx + 1)
-                buf = list(history[hist_idx]) if hist_idx < len(history) else []
-                matches.clear(); _redraw()
+            if k == "H" and history:
+                hist_idx = max(0, hist_idx - 1); buf = list(history[hist_idx]); matches.clear(); _redraw()
+            elif k == "P" and history:
+                hist_idx = min(len(history), hist_idx + 1); buf = list(history[hist_idx]) if hist_idx < len(history) else []; matches.clear(); _redraw()
         elif ch.isprintable():
-            buf.append(ch)
-            matches.clear()
-            sys.stdout.write(ch)
-            sys.stdout.flush()
+            buf.append(ch); matches.clear()
+            if not msvcrt.kbhit():
+                _redraw()
 
 def main():
     cwd = Path.cwd(); ensure_workspace(cwd); history: list[str] = []
@@ -331,6 +323,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
