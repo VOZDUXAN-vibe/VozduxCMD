@@ -45,12 +45,20 @@ def find_ai_cli() -> str | None:
                 hits = sorted(root.rglob("opencode-cli.exe"))
                 if hits: return str(hits[-1])
     return None
+def has_internet() -> bool:
+    import socket
+    try:
+        socket.create_connection(("1.1.1.1", 53), timeout=1.2).close()
+        return True
+    except Exception:
+        return False
+
 def run_oc_quest(task: str, n_workers: int, cwd: Path):
     n = max(1, min(6, n_workers))
     log_perepiska(cwd, "Admin (VozduxCMD)", "в работе", f"oc quest: {task} (воркеров: {n})")
     parts = [s.strip() for s in re.split(r"[;\n]+|\d+\.\s+", task) if s.strip()]
     subtasks = parts[:n] if len(parts) >= n else [f"Часть {i+1}/{n} задачи ({cwd}): {task}" for i in range(n)]
-    cli = find_ai_cli()
+    cli = find_ai_cli() if has_internet() else None
     statuses = ["ожидание..." for _ in range(n)]
     lock = threading.Lock()
 
@@ -58,12 +66,12 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path):
         tbl = Table(box=box.ROUNDED, border_style="bright_cyan", expand=True)
         tbl.add_column("Узел", style="bold cyan", width=16)
         tbl.add_column("Состояние / Задача", style="white")
-        tbl.add_row("[Admin]", f'[bold]oc quest "{task}" {n}[/bold]')
-        tbl.add_row("[orkestrator]", f"[yellow]делю на {n}[/yellow]")
+        tbl.add_row(Text("[Admin]", style="bold cyan"), f'[bold]oc quest "{task}" {n}[/bold]')
+        tbl.add_row(Text("[orkestrator]", style="bold yellow"), f"[yellow]делю на {n}[/yellow]")
         with lock:
             for i, st in enumerate(statuses):
                 style = "green" if "готово" in st else ("yellow" if "офлайн" in st or "работа" in st else "red")
-                tbl.add_row(f"[worker {i+1}]", f"[{style}]{st}[/{style}]")
+                tbl.add_row(Text(f"[worker {i+1}]", style="bold cyan"), f"[{style}]{st}[/{style}]")
         return tbl
 
     def _worker(idx: int, sub: str):
@@ -95,6 +103,7 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path):
             futs = [pool.submit(_worker, i, subtasks[i]) for i in range(n)]
             for f in futs: f.result()
         t_ui.join(timeout=1)
+        live.update(_make_table())
 
 def run_commander(left_start: Path, right_start: Path):
     import msvcrt
@@ -169,8 +178,8 @@ def main():
         if low in ("mc", "far", "cmdr"):
             run_commander(cwd, cwd if cwd.exists() else cwd); continue
         if low == "gui":
-            if (VOZDUX_DIR / "vozdux_app.py").exists():
-                subprocess.Popen([sys.executable, str(VOZDUX_DIR / "vozdux_app.py")], cwd=str(VOZDUX_DIR))
+            if (cwd / "vozdux_app.py").exists():
+                subprocess.Popen([sys.executable, str(cwd / "vozdux_app.py")], cwd=str(cwd))
                 console.print("[bold green][OK] Запускаю VozduxGUI...[/bold green]")
             continue
         if low == "help":
@@ -184,10 +193,10 @@ def main():
             t.add_row("<любая команда>", "Выполняется напрямую в PowerShell")
             console.print(t); continue
         if low == "chat":
-            if PEREPISKA.exists():
+            if (cwd / "perepiska.md").exists():
                 t = Table(title="Переписка нейронок (perepiska.md)", box=box.ROUNDED, border_style="cyan", expand=True)
                 t.add_column("Запись", style="white")
-                for ln in [l for l in PEREPISKA.read_text(encoding="utf-8", errors="ignore").splitlines() if l.startswith("- [")][:10]:
+                for ln in [l for l in (cwd / "perepiska.md").read_text(encoding="utf-8", errors="ignore").splitlines() if l.startswith("- [")][:10]:
                     t.add_row(ln)
                 console.print(t)
             continue
@@ -195,7 +204,7 @@ def main():
             t = Table(title="Статистика VOZDUX", box=box.ROUNDED, border_style="green")
             t.add_column("Раздел", style="bold yellow"); t.add_column("Данные")
             for fn, label in (("tank_stats.json", "Полигон"), ("playtime.json", "Часы")):
-                p = VOZDUX_DIR / fn
+                p = cwd / fn
                 if p.exists(): t.add_row(label, p.read_text(encoding="utf-8").strip())
             console.print(t); continue
         if low.startswith("cd "):
@@ -212,6 +221,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
