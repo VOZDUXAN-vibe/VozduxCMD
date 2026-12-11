@@ -97,10 +97,8 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path):
             prompt = f"Прочитай AGENTS.md и perepiska.md. Рабочая папка: {cwd}. Выполни строго свою часть:\n{sub}\n\nВ конце допиши краткий отчёт в самый верх ## Записи файла perepiska.md."
             proc = subprocess.Popen([cli, "run", prompt, "--format", "json"], cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="ignore", creationflags=0x08000000)
             last_msg = ""
-            t0 = time.time()
+
             for line in proc.stdout:
-                if time.time() - t0 > 600:
-                    proc.kill(); raise TimeoutError("600s")
                 line = line.strip()
                 if not line: continue
                 try:
@@ -111,7 +109,7 @@ def run_oc_quest(task: str, n_workers: int, cwd: Path):
                         with lock: statuses[idx] = f"пишет: {last_msg[:68]}..."
                 except Exception:
                     with lock: statuses[idx] = f"шаг: {line[:68]}"
-            rc = proc.wait(timeout=15)
+            rc = proc.wait()
             summary = last_msg[:90] if last_msg else sub[:75]
             with lock: statuses[idx] = f"готово: {summary}" if rc == 0 else f"ошибка ({rc}): {summary}"
             log_perepiska(cwd, f"Worker {idx+1} (VozduxCMD)", "сделано" if rc == 0 else "отменено", last_msg[:220] or sub[:120])
@@ -318,6 +316,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
