@@ -245,7 +245,7 @@ def main():
     while True:
         try:
             raw = read_cmd_with_tab(f"[bold bright_cyan]VozduxCMD[/bold bright_cyan] [dim]{cwd}>[/dim] ", cwd, history)
-        if raw: history.append(raw)
+            if raw: history.append(raw)
         except (EOFError, KeyboardInterrupt):
             break
         if not raw: continue
@@ -299,6 +299,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
