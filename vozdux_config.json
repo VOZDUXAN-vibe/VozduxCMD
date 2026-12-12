@@ -1,0 +1,6 @@
+{
+  "auto_ai": true,
+  "ai_workers": 3,
+  "max_local_fixes": 3,
+  "ai_model": ""
+}

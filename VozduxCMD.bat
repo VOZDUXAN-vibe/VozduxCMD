@@ -1,17 +1,28 @@
 @echo off
 chcp 65001 >nul
-title VozduxCMD v2.0.0
+title VozduxCMD v2.2.0
 
-where python >nul 2>nul
-if %errorlevel% neq 0 (
-    echo [Р С›Р РЃР ВР вЂР С™Р С’] Python Р Р…Р Вµ Р Р…Р В°Р в„–Р Т‘Р ВµР Р… Р Р† РЎРѓР С‘РЎРѓРЎвЂљР ВµР СР Вµ!
+set "PY="
+where python >nul 2>nul && set "PY=python"
+if not defined PY (
+    where py >nul 2>nul && set "PY=py -3"
+)
+if not defined PY (
+    echo [ОШИБКА] Python не найден в системе!
+    echo Установите Python 3.10+ и добавьте его в PATH.
     pause
     exit /b 1
 )
 
-python "%~dp0vozdux_cmd.py"
-if %errorlevel% neq 0 (
+%PY% -c "import rich" >nul 2>nul
+if errorlevel 1 (
+    echo [VozduxCMD] Устанавливаю зависимости...
+    %PY% -m pip install --disable-pip-version-check -r "%~dp0requirements.txt"
+)
+
+%PY% "%~dp0vozdux_cmd.py"
+if errorlevel 1 (
     echo.
-    echo [VozduxCMD Р В·Р В°Р Р†Р ВµРЎР‚РЎв‚¬Р С‘Р В»РЎРѓРЎРЏ РЎРѓ Р С•РЎв‚¬Р С‘Р В±Р С”Р С•Р в„–]
+    echo [VozduxCMD] Завершился с ошибкой. Лог: pending_fixes\vozdux_last_error.json
     pause
 )
