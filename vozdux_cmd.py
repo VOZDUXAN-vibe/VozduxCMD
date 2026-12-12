@@ -57,7 +57,7 @@ def _enforce_console_style():
     k32.SetCurrentConsoleFontEx(hOut, False, ctypes.byref(font))
 
 _enforce_console_style()
-console = Console()
+console = Console(force_terminal=True, color_system="truecolor")
 
 # ─── Живой мессенджер: фон воркеров, очередь дополнений, защита строки ввода ───
 _UI_LOCK = threading.RLock()
@@ -1265,9 +1265,11 @@ def read_cmd_with_tab(prompt_str: str, cwd: Path, history: list[str]) -> str:
             first = prefix_txt.copy()
             first.append_text(_highlight_input("".join(buf), lines[0], 0))
             console.print(first, end="")
+            pos_e = len(lines[0]) + (1 if len(lines) > 1 and len("".join(buf)) > len(lines[0]) and "".join(buf)[len(lines[0])] == "\n" else 0)
             for extra in lines[1:]:
                 sys.stdout.write("\n")
-                console.print(Text(extra, style="white"), end="")
+                console.print(_highlight_input("".join(buf), extra, pos_e), end="")
+                pos_e += len(extra) + (1 if pos_e + len(extra) < len("".join(buf)) and "".join(buf)[pos_e + len(extra)] == "\n" else 0)
             print()
             raw_entered = "".join(buf).strip()
             fixed = _fix_command_syntax(raw_entered)
